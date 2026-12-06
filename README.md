@@ -7,7 +7,7 @@ The MATLAB measured-data workflow and a separate Python chart-estimate demonstra
 The manuscript does not include row-wise strength measurements, so I digitized approximate values from its strength charts into a separate demo dataset. To generate example metrics and figures without MATLAB:
 
 ```bash
-cd /path/to/ANN_paper/ann_deliverables
+cd /workspaces/ANN_paper/ann_deliverables
 python -m pip install -r requirements-chart-demo.txt
 python run_chart_digitized_demo.py
 ```
@@ -19,7 +19,7 @@ The generated files are in `ann_results_chart_estimates/`. These are **explorato
 If you prefer entering values in a window instead of editing an input CSV, start the GUI:
 
 ```bash
-cd /path/to/ANN_paper/ann_deliverables
+cd /workspaces/ANN_paper/ann_deliverables
 python -m pip install -r requirements-chart-demo.txt
 python concrete_ann_gui.py
 ```
