@@ -40,6 +40,63 @@ The manuscript has strength bar charts but no row-wise measurement table. To mak
 
 The input file, [`concrete_ann_data_chart_digitized_estimates.csv`](./concrete_ann_data_chart_digitized_estimates.csv), is deliberately separate from the blank measured-data template. Its values were read approximately from rasterized bars and rounded to 0.1 MPa; the apparent precision does not make them measured observations. The script prints a warning and labels all outputs as chart estimates. Its architecture selection uses validation normalized RMSE; the test group is held out for final evaluation. The demo evaluates hidden sizes 5–15 with an explicit Python Levenberg–Marquardt implementation and min–max scaling fitted on training rows only.
 
+### Flexible measured-data workflow (Python; aggregates optional)
+
+Use this workflow when you have measured strengths and want to choose which mix variables enter the model. The [flexible CSV template](./concrete_ann_data_flexible_template.csv) includes cement, silica fume, healing-agent dosage, age, optional fine/coarse aggregate columns, and both strength targets. Enter real measured target values on every row; enter aggregate values only if you intend to use those columns. Values in selected columns must be numeric and complete.
+
+To enter new-mix inputs and receive strength outputs without using CSV, launch the browser application:
+
+```bash
+python concrete_ann_gui.py
+```
+
+The app opens with a prediction form. Enter only the inputs shown for the active model (the reference model uses cement, silica fume, healing-agent dosage, and curing age); compressive and flexural strength are returned as **outputs**, not requested as prediction inputs. Either enter rows individually or click **Download input CSV template**, fill it, select it, and click **Import CSV rows**. The CSV requires a header row with `MixID` (optional) and every active model input column, for example:
+
+   ```csv
+   MixID,Cement_pct,SilicaFume_pct,HealingAgent_pct,TestAge_days
+   Mix-01,100,0,0.1,7
+   Mix-02,80,20,0.2,28
+   ```
+
+Strength columns are not required in the prediction CSV. Imported rows are added to the prediction list; remove individual entries or clear the list before running a batch if needed. Up to 500 rows can be imported at once. The page shows the reference model's Train/Validation/Test metrics from the previous chart-estimate run.
+
+Each prediction batch is saved as `ann_results_gui/batch_mix_predictions.csv` with the corresponding two-series plot at `ann_results_gui/batch_strength_predictions.png`. The page also shows training diagnostic figures like the supplied examples: regression analysis for Train/Validation/Test/All, MSE vs. LM iteration, a 20-bin error histogram, and a training-state figure with gradient norm, LM damping (\(\mu\)), and validation checks. For the chart-derived reference model these diagnostics compare predictions to digitized estimates and are illustrative only. After refitting with measured data, the same diagnostic types are generated from the measured dataset. Batch prediction plots alone are not validation plots because no measured strengths are entered for new mixes.
+
+This default model is fit to approximate values digitized from manuscript charts because row-wise measured data were unavailable. Its predictions and reference metrics are exploratory, not validated experimental results. It does not include aggregate inputs because the reference model has no aggregate training data. To train a replacement using measured strengths and optional aggregates, expand **Optional: train/refit using your measured dataset**; strength fields are required only in that training section. The entered dataset remains in the browser until training finishes.
+
+Open/forward port 8000 from the Codespaces **Ports** panel and use its open-in-browser action. Stop the app with Ctrl+C in the terminal. The browser interface is implemented in [`concrete_ann_web.py`](./concrete_ann_web.py).
+
+1. Install the same Python requirements listed above, if not already installed.
+2. Fill the strength columns in the flexible template. For the four standard inputs (aggregates not used), run:
+
+   ```bash
+   python train_custom_concrete_ann.py \
+     --data concrete_ann_data_flexible_template.csv
+   ```
+
+3. If you have aggregate measurements for every row and want the model to use both, run:
+
+   ```bash
+   python train_custom_concrete_ann.py \
+     --data concrete_ann_data_flexible_template.csv \
+     --inputs Cement_pct,SilicaFume_pct,HealingAgent_pct,TestAge_days,FineAggregate_kg_m3,CoarseAggregate_kg_m3
+   ```
+
+   You can select one aggregate or any subset of input columns by changing `--inputs`. The column names must exactly match the CSV headers. Use consistent units and definitions across all rows; do not include an aggregate input if its values are missing.
+
+4. Results are saved in `ann_results_custom/`: metrics for all hidden sizes, selected train/validation/test metrics, row-level predictions, the trained model, and regression, comparison, absolute-error, and training-performance figures.
+5. To predict strengths for new mixes after fitting, prepare a CSV with the same selected input columns (and optionally `MixID`) and run:
+
+   ```bash
+   python train_custom_concrete_ann.py \
+     --model ann_results_custom/trained_concrete_ann.npz \
+     --predict-only new_mix_inputs.csv
+   ```
+
+   Predictions are written to `ann_results_custom/new_mix_predictions.csv`. Predictions outside the range of the training inputs are extrapolations and may be unreliable.
+
+This workflow uses the same grouped 70/15/15 partition, training-only min–max scaling, Levenberg–Marquardt training, and 5–15 hidden-neuron sweep as the chart demo, but it does not use chart-derived target estimates. It requires your measured strengths to calculate metrics. The data in the template are only the prefilled mix labels/compositions; aggregate entries and strength targets are blank.
+
 ### Run the measured-data MATLAB experiment
 
 1. **Open the data template.** Edit [`concrete_ann_data_template.csv`](./concrete_ann_data_template.csv) in a spreadsheet application or text editor. Keep the header row unchanged and save it as CSV.
@@ -80,3 +137,6 @@ Treat results as exploratory. The 18 unique formulations yield only 12 independe
 - [`section4_ann_draft.md`](./section4_ann_draft.md) is a methods/results draft; numeric results remain explicitly pending until the measured dataset is complete.
 - [`ann_figures.tex`](./ann_figures.tex) contains the flowchart and four-input network diagram. To make a PDF separately, run `pdflatex ann_figures.tex` from the deliverables folder with a LaTeX installation that includes TikZ.
 - [`run_chart_digitized_demo.py`](./run_chart_digitized_demo.py) and [`concrete_ann_data_chart_digitized_estimates.csv`](./concrete_ann_data_chart_digitized_estimates.csv) produce exploratory, chart-derived demo outputs without MATLAB.
+- [`train_custom_concrete_ann.py`](./train_custom_concrete_ann.py) and [`concrete_ann_data_flexible_template.csv`](./concrete_ann_data_flexible_template.csv) provide a measured-data Python workflow with selectable optional aggregate inputs.
+- [`concrete_ann_gui.py`](./concrete_ann_gui.py) launches the browser interface for multi-mix predictions, optional measured-data training, and chart generation without requiring an input CSV.
+- [`concrete_ann_web.py`](./concrete_ann_web.py) is its browser-based fallback for headless environments such as Codespaces.

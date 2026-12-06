@@ -154,9 +154,10 @@ def train_lm(x_train, y_train, x_validation, y_validation, hidden, seed):
             parameters, x_train, y_train, hidden, n_outputs
         )
         gradient = jacobian.T @ residual
+        gradient_norm = float(np.max(np.abs(gradient)))
         normal_matrix = jacobian.T @ jacobian
         diagonal = np.maximum(np.diag(normal_matrix), 1e-8)
-        if np.max(np.abs(gradient)) < 1e-9:
+        if gradient_norm < 1e-9:
             break
         try:
             step = np.linalg.solve(
@@ -217,6 +218,9 @@ def train_lm(x_train, y_train, x_validation, y_validation, hidden, seed):
                         ** 2
                     )
                 ),
+                gradient_norm,
+                damping,
+                no_validation_improvement,
             )
         )
         if no_validation_improvement >= max_validation_failures:
@@ -227,6 +231,9 @@ def train_lm(x_train, y_train, x_validation, y_validation, hidden, seed):
                 0,
                 float(np.mean((predict(best_parameters, x_train, hidden, n_outputs) - y_train) ** 2)),
                 best_validation_mse,
+                0.0,
+                damping,
+                0,
             )
         )
     return best_parameters, history
@@ -282,17 +289,18 @@ def write_metrics_table(path, metric_rows, selected_hidden):
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-def plot_results(output_dir, rows, row_split, y, predictions, selected_hidden, history):
+def plot_results(output_dir, rows, row_split, y, predictions, selected_hidden, history, test_mse):
     colors = {"Train": "#2b6cb0", "Validation": "#dd6b20", "Test": "#c53030"}
-    fig, axes = plt.subplots(2, 3, figsize=(13, 8), constrained_layout=True)
+    fig, axes = plt.subplots(2, 4, figsize=(16, 8), constrained_layout=True)
     for output, label in enumerate(OUTPUT_LABELS):
-        for split_index, split in enumerate(SPLITS):
+        for split_index, split in enumerate((*SPLITS, "All")):
             axis = axes[output, split_index]
-            mask = row_split == split
+            mask = np.ones(len(row_split), dtype=bool) if split == "All" else row_split == split
             actual = y[mask, output]
             predicted_values = predictions[mask, output]
             r, r_squared, _, _ = metrics(actual, predicted_values)
-            axis.scatter(actual, predicted_values, color=colors[split], s=34, alpha=0.85)
+            point_color = colors.get(split, "#4a5568")
+            axis.scatter(actual, predicted_values, color=point_color, s=34, alpha=0.85)
             low = min(actual.min(), predicted_values.min())
             high = max(actual.max(), predicted_values.max())
             margin = max((high - low) * 0.08, 0.05)
@@ -302,7 +310,7 @@ def plot_results(output_dir, rows, row_split, y, predictions, selected_hidden, h
             axis.set_ylabel("ANN estimate (MPa)")
             axis.grid(alpha=0.2)
         axes[output, 0].set_ylabel(f"{label}\nANN estimate (MPa)")
-    fig.suptitle(f"Regression plots - chart-digitized demo, {selected_hidden} hidden neurons")
+    fig.suptitle(f"Regression analysis - chart estimates, 4-{selected_hidden}-2")
     fig.savefig(output_dir / "chart_estimate_regression.png", dpi=300)
     plt.close(fig)
 
@@ -348,6 +356,14 @@ def plot_results(output_dir, rows, row_split, y, predictions, selected_hidden, h
     axis.plot(curve[:, 0], curve[:, 1], label="Training MSE")
     axis.plot(curve[:, 0], curve[:, 2], label="Validation MSE")
     best_epoch = int(np.argmin(curve[:, 2]))
+    axis.scatter(
+        [curve[best_epoch, 0]],
+        [test_mse],
+        color="#c53030",
+        marker="D",
+        label="Held-out test MSE (selected model)",
+        zorder=4,
+    )
     axis.axvline(
         curve[best_epoch, 0],
         color="black",
@@ -360,6 +376,48 @@ def plot_results(output_dir, rows, row_split, y, predictions, selected_hidden, h
     axis.grid(alpha=0.2)
     axis.legend()
     fig.savefig(output_dir / "chart_estimate_training_performance.png", dpi=300)
+    plt.close(fig)
+
+    fig, axes = plt.subplots(2, 1, figsize=(10, 8), constrained_layout=True)
+    for output, label in enumerate(OUTPUT_LABELS):
+        errors = y[:, output] - predictions[:, output]
+        split_errors = [errors[row_split == split] for split in SPLITS]
+        low, high = float(errors.min()), float(errors.max())
+        if low == high:
+            low, high = low - 0.5, high + 0.5
+        bins = np.linspace(low, high, 21)
+        axes[output].hist(
+            split_errors,
+            bins=bins,
+            stacked=True,
+            color=[colors[split] for split in SPLITS],
+            label=SPLITS,
+            edgecolor="white",
+        )
+        axes[output].axvline(0, color="#d69e2e", linewidth=2, label="Zero error")
+        axes[output].set_title(label)
+        axes[output].set_xlabel("Error = target - estimate (MPa)")
+        axes[output].set_ylabel("Instances")
+        axes[output].grid(axis="y", alpha=0.2)
+        axes[output].legend()
+    fig.suptitle("Error histogram with 20 bins - chart estimates")
+    fig.savefig(output_dir / "chart_estimate_error_histogram.png", dpi=300)
+    plt.close(fig)
+
+    state = np.asarray(history)
+    fig, axes = plt.subplots(3, 1, figsize=(9, 9), sharex=True, constrained_layout=True)
+    axes[0].semilogy(state[:, 0], np.maximum(state[:, 3], 1e-14), color="#2b6cb0")
+    axes[0].set_ylabel("Gradient norm")
+    axes[0].set_title("LM training state (gradient, damping, validation checks)")
+    axes[0].grid(alpha=0.2)
+    axes[1].semilogy(state[:, 0], np.maximum(state[:, 4], 1e-14), color="#805ad5")
+    axes[1].set_ylabel("LM damping (mu)")
+    axes[1].grid(alpha=0.2)
+    axes[2].plot(state[:, 0], state[:, 5], "d-", color="#9b2c2c")
+    axes[2].set_ylabel("Validation checks")
+    axes[2].set_xlabel("LM iteration")
+    axes[2].grid(alpha=0.2)
+    fig.savefig(output_dir / "chart_estimate_training_state.png", dpi=300)
     plt.close(fig)
 
 
@@ -402,7 +460,33 @@ def run(data_path, output_dir, seed):
         architectures,
         key=lambda item: (item["ValidationNormalizedRMSE"], item["HiddenNeurons"]),
     )["HiddenNeurons"]
-    _, history, predictions = fitted[selected_hidden]
+    selected_parameters, history, predictions = fitted[selected_hidden]
+    write_csv(
+        output_dir / "chart_estimate_training_state.csv",
+        ("Iteration", "TrainingMSE", "ValidationMSE", "GradientNorm", "LMDamping", "ValidationChecks"),
+        [
+            {
+                "Iteration": int(row[0]),
+                "TrainingMSE": f"{row[1]:.10g}",
+                "ValidationMSE": f"{row[2]:.10g}",
+                "GradientNorm": f"{row[3]:.10g}",
+                "LMDamping": f"{row[4]:.10g}",
+                "ValidationChecks": int(row[5]),
+            }
+            for row in history
+        ],
+    )
+    np.savez_compressed(
+        output_dir / "best_chart_estimate_ann.npz",
+        parameters=selected_parameters,
+        hidden=np.array(selected_hidden),
+        input_columns=np.array(INPUT_COLUMNS),
+        target_columns=np.array(OUTPUT_COLUMNS),
+        x_min=x_min,
+        x_max=x_max,
+        y_min=y_min,
+        y_max=y_max,
+    )
 
     metric_rows = []
     for architecture in range(5, 16):
@@ -465,7 +549,20 @@ def run(data_path, output_dir, seed):
             if int(item["HiddenNeurons"]) == selected_hidden
         ],
     )
-    plot_results(output_dir, rows, row_split, y, predictions, selected_hidden, history)
+    test_mask = row_split == "Test"
+    test_mse = float(
+        np.mean(
+            (
+                (predictions[test_mask] - y_min)
+                / (y_max - y_min)
+                - y_scaled[test_mask]
+            )
+            ** 2
+        )
+    )
+    plot_results(
+        output_dir, rows, row_split, y, predictions, selected_hidden, history, test_mse
+    )
 
     print("WARNING: targets are approximate values digitized from manuscript plots.")
     print("These exploratory metrics are not a substitute for raw measured data.")
