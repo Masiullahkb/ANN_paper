@@ -1,0 +1,88 @@
+\documentclass[tikz,border=8pt]{standalone}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta, positioning, shapes.geometric}
+
+\begin{document}
+
+\begin{tikzpicture}[
+  font=\small,
+  flow/.style={draw, rounded corners, align=center, minimum width=4.2cm,
+    minimum height=0.9cm, fill=blue!5},
+  decision/.style={draw, diamond, aspect=2.2, align=center, fill=orange!10},
+  arrow/.style={-{Stealth[length=2.2mm]}, thick},
+  node distance=0.55cm
+]
+  \node[flow] (data) {Acquire measured mix and strength data};
+  \node[flow, below=of data] (split)
+    {Random train / validation / test split\\(approximately 70 / 15 / 15)};
+  \node[flow, below=of split] (normalization)
+    {Fit min--max scaling on training data\\and transform to \([0,1]\)};
+  \node[flow, below=of normalization] (train)
+    {Train \(4\text{--}h\text{--}2\) MLP using `trainlm'\\for each \(h=5,\ldots,15\)};
+  \node[decision, below=of train, yshift=-0.65cm] (more)
+    {All \(h\)\\values tested?};
+  \node[flow, below=of more, yshift=-0.15cm] (select)
+    {Select \(h\) using range-normalized validation RMSE\\(test data remain held out)};
+  \node[flow, below=of select] (test)
+    {Evaluate selected network on test data\\and export metrics and figures};
+  \node[flow, below=of test] (save)
+    {Save selected network and preprocessing settings};
+
+  \draw[arrow] (data) -- (split);
+  \draw[arrow] (split) -- (normalization);
+  \draw[arrow] (normalization) -- (train);
+  \draw[arrow] (train) -- (more);
+  \draw[arrow] (more.south) -- node[right] {Yes} (select.north);
+  \draw[arrow] (more.west) -- ++(-1.5,0) |- node[pos=0.25,left] {No} (train.west);
+  \draw[arrow] (select) -- (test);
+  \draw[arrow] (test) -- (save);
+\end{tikzpicture}
+
+\vspace{1.5em}
+
+\begin{tikzpicture}[
+  font=\small,
+  neuron/.style={circle, draw, minimum size=7mm, inner sep=0pt, fill=blue!5},
+  out/.style={circle, draw, minimum size=8mm, inner sep=0pt, fill=green!8},
+  conn/.style={-{Stealth[length=1.4mm]}, gray!65, thin}
+]
+  % Inputs
+  \foreach \i/\y/\feature in {
+    1/1.5/Cement (\%),
+    2/0.5/Silica fume (\%),
+    3/-0.5/Healing agent (\%),
+    4/-1.5/Curing age (days)
+  } {
+    \node[neuron] (in\i) at (0,\y) {};
+    \node[left=5mm of in\i, align=right] {\feature};
+  }
+
+  % Representative hidden neurons; the omitted middle nodes are indicated by dots.
+  \node[neuron] (h1) at (4,2) {};
+  \node[neuron] (h2) at (4,1) {};
+  \node at (4,0) {\(\vdots\)};
+  \node[neuron] (hNm1) at (4,-1) {};
+  \node[neuron] (hN) at (4,-2) {};
+  \node[above=5mm of h1, align=center] {Hidden layer\\\(N\) neurons};
+
+  \node[out] (out1) at (8,0.8) {};
+  \node[out] (out2) at (8,-0.8) {};
+  \node[right=5mm of out1, align=left] {Compressive strength (MPa)};
+  \node[right=5mm of out2, align=left] {Flexural strength (MPa)};
+  \node[above=5mm of in2, align=center] {Input layer\\4 features};
+  \node[above=5mm of out1, align=center] {Output layer\\2 targets};
+
+  \foreach \i in {1,...,4} {
+    \foreach \h in {h1,h2,hNm1,hN} {
+      \draw[conn] (in\i) -- (\h);
+    }
+  }
+  \foreach \h in {h1,h2,hNm1,hN} {
+    \draw[conn] (\h) -- (out1);
+    \draw[conn] (\h) -- (out2);
+  }
+  \node[below=7mm of hN, align=center, text width=8cm]
+    {\(N\) is selected from 5--15 using validation performance after the measured dataset is supplied.};
+\end{tikzpicture}
+
+\end{document}
